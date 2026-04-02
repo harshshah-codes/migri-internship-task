@@ -1,6 +1,7 @@
 "use client";
 
-import { Bell, Crown, Shield, User } from "lucide-react";
+import { Bell, Crown, Shield, User, UserPlus, Users } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { Header } from "@/components/layout/header";
 import { useAuth } from "@/components/shared/auth-provider";
@@ -25,6 +26,17 @@ interface SubscriptionData {
   usage: { key: string; used: number; limit: number }[];
 }
 
+interface Organization {
+  id: string;
+  name: string;
+}
+
+interface Member {
+  id: string;
+  email: string;
+  created_at: string;
+}
+
 const FEATURE_LABELS: Record<string, string> = {
   CREATE_PROJECT: "Create Projects",
   ADD_MEMBER: "Add Team Members",
@@ -33,36 +45,90 @@ const FEATURE_LABELS: Record<string, string> = {
 };
 
 export default function SettingsPage() {
+  const router = useRouter();
   const { user } = useAuth();
   const [subscription, setSubscription] = useState<SubscriptionData | null>(
     null,
   );
+  const [organization, setOrganization] = useState<Organization | null>(null);
+  const [members, setMembers] = useState<Member[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviting, setInviting] = useState(false);
+  const [inviteError, setInviteError] = useState("");
 
-  const fetchSubscription = useCallback(async () => {
+  const handleUpgrade = () => {
+    router.push("/dashboard/settings/payment");
+  };
+
+  const fetchData = useCallback(async () => {
     if (!user?.orgId) return;
 
     try {
-      const response = await fetch(`/api/subscription?orgId=${user.orgId}`);
-      const data = await response.json();
-      if (data.success) {
-        setSubscription(data.data);
+      const [subRes, orgRes, membersRes] = await Promise.all([
+        fetch(`/api/subscription?orgId=${user.orgId}`),
+        fetch(`/api/organization?orgId=${user.orgId}`),
+        fetch(`/api/members?orgId=${user.orgId}`),
+      ]);
+
+      const subData = await subRes.json();
+      const orgData = await orgRes.json();
+      const membersData = await membersRes.json();
+
+      if (subData.success) {
+        setSubscription(subData.data);
+      }
+      if (orgData.success) {
+        setOrganization(orgData.data);
+      }
+      if (membersData.success) {
+        setMembers(membersData.data || []);
       }
     } catch (error) {
-      console.error("Failed to fetch subscription:", error);
+      console.error("Failed to fetch data:", error);
     } finally {
       setIsLoading(false);
     }
   }, [user?.orgId]);
 
+  const handleInvite = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user?.orgId || !inviteEmail) return;
+
+    setInviting(true);
+    setInviteError("");
+
+    try {
+      const response = await fetch("/api/members", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: inviteEmail, orgId: user.orgId }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        setInviteError(data.error || "Failed to invite user");
+      } else {
+        setInviteEmail("");
+        await fetchData();
+      }
+    } catch (error) {
+      setInviteError("An error occurred");
+    } finally {
+      setInviting(false);
+    }
+  };
+
   useEffect(() => {
-    fetchSubscription();
-  }, [fetchSubscription]);
+    fetchData();
+  }, [fetchData]);
 
   const projectUsage = subscription?.usage.find(
     (u) => u.key === "PROJECT_COUNT",
   );
   const features = subscription?.features || [];
+  const canAddMembers = features.find((f) => f.key === "ADD_MEMBER")?.enabled;
 
   return (
     <div className="min-h-screen">
@@ -80,7 +146,7 @@ export default function SettingsPage() {
           <CardContent className="space-y-4">
             <div className="space-y-2">
               <Label htmlFor="orgName">Organization Name</Label>
-              <Input id="orgName" defaultValue="My Organization" />
+              <Input id="orgName" defaultValue={organization?.name || ""} />
             </div>
             <div className="flex justify-end">
               <Button>Save Changes</Button>
@@ -125,7 +191,9 @@ export default function SettingsPage() {
                     </div>
                   </div>
                   {subscription.planName !== "PRO" && (
-                    <Button variant="outline">Upgrade to Pro</Button>
+                    <Button variant="outline" onClick={handleUpgrade}>
+                      Upgrade to Pro
+                    </Button>
                   )}
                 </div>
 
@@ -173,6 +241,71 @@ export default function SettingsPage() {
                   No subscription found. Contact support.
                 </p>
               </div>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <div className="flex items-center gap-2">
+              <Users className="h-5 w-5" />
+              <CardTitle>Team Members</CardTitle>
+            </div>
+            <CardDescription>Manage your team members</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {members.length > 0 ? (
+              <div className="space-y-2">
+                {members.map((member) => (
+                  <div
+                    key={member.id}
+                    className="flex items-center justify-between rounded-lg border p-3"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="flex h-8 w-8 items-center justify-center rounded-full bg-muted">
+                        <User className="h-4 w-4" />
+                      </div>
+                      <div>
+                        <p className="text-sm font-medium">{member.email}</p>
+                        <p className="text-xs text-muted-foreground">
+                          Joined{" "}
+                          {new Date(member.created_at).toLocaleDateString()}
+                        </p>
+                      </div>
+                    </div>
+                    {member.id === user?.id && (
+                      <Badge variant="outline">You</Badge>
+                    )}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground">No members yet</p>
+            )}
+
+            {canAddMembers ? (
+              <form onSubmit={handleInvite} className="mt-4 space-y-2">
+                <div className="flex gap-2">
+                  <Input
+                    type="email"
+                    placeholder="Enter email to invite"
+                    value={inviteEmail}
+                    onChange={(e) => setInviteEmail(e.target.value)}
+                    required
+                  />
+                  <Button type="submit" disabled={inviting}>
+                    <UserPlus className="mr-2 h-4 w-4" />
+                    {inviting ? "Inviting..." : "Invite"}
+                  </Button>
+                </div>
+                {inviteError && (
+                  <p className="text-sm text-destructive">{inviteError}</p>
+                )}
+              </form>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                Upgrade to Pro to add team members
+              </p>
             )}
           </CardContent>
         </Card>
