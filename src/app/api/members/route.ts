@@ -2,6 +2,15 @@ import { type NextRequest, NextResponse } from "next/server";
 import { FEATURES } from "@/lib/constants";
 import { checkEntitlement, EntitlementError } from "@/lib/entitlement";
 
+function generatePassword(): string {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
+  let password = "";
+  for (let i = 0; i < 12; i++) {
+    password += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+  return password;
+}
+
 export async function POST(request: NextRequest) {
   const { email, orgId } = await request.json();
 
@@ -23,7 +32,6 @@ export async function POST(request: NextRequest) {
   };
 
   try {
-    // Check if ADD_MEMBER feature is enabled
     await checkEntitlement({
       orgId,
       featureKey: FEATURES.ADD_MEMBER,
@@ -39,7 +47,6 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    // Check if user already exists in this org
     const existingRes = await fetch(
       `${supabaseUrl}/rest/v1/users?email=eq.${encodeURIComponent(email)}&org_id=eq.${orgId}&select=id`,
       { headers },
@@ -53,25 +60,52 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Create a placeholder user (they need to sign up first)
-    // In production, you'd send an invite email
-    const newUserId = crypto.randomUUID();
+    const defaultPassword = generatePassword();
 
-    const inviteRes = await fetch(`${supabaseUrl}/rest/v1/users`, {
+    const authRes = await fetch(`${supabaseUrl}/auth/v1/admin/users`, {
+      method: "POST",
+      headers: {
+        apikey: serviceKey,
+        Authorization: `Bearer ${serviceKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        email,
+        password: defaultPassword,
+        email_confirm: true,
+        user_metadata: { org_id: orgId },
+      }),
+    });
+
+    const authData = await authRes.json();
+
+    if (!authRes.ok) {
+      return NextResponse.json(
+        { error: authData.msg || authData.message || "Failed to create user" },
+        { status: 400 },
+      );
+    }
+
+    const userRes = await fetch(`${supabaseUrl}/rest/v1/users`, {
       method: "POST",
       headers,
       body: JSON.stringify({
-        id: newUserId,
+        id: authData.id,
         email,
         org_id: orgId,
       }),
     });
 
-    const inviteData = await inviteRes.json();
-
-    if (!inviteRes.ok) {
+    if (!userRes.ok) {
+      await fetch(`${supabaseUrl}/auth/v1/admin/users/${authData.id}`, {
+        method: "DELETE",
+        headers: {
+          apikey: serviceKey,
+          Authorization: `Bearer ${serviceKey}`,
+        },
+      });
       return NextResponse.json(
-        { error: inviteData.message || "Failed to invite user" },
+        { error: "Failed to create user record" },
         { status: 400 },
       );
     }
@@ -79,9 +113,10 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       success: true,
       data: {
-        id: newUserId,
+        id: authData.id,
         email,
-        message: `Invitation sent to ${email}. They need to sign up to join.`,
+        defaultPassword,
+        message: `User created. Share the default password securely with ${email}`,
       },
     });
   } catch (e) {

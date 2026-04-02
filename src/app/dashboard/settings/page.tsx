@@ -37,6 +37,11 @@ interface Member {
   created_at: string;
 }
 
+interface InviteResult {
+  email: string;
+  defaultPassword: string;
+}
+
 const FEATURE_LABELS: Record<string, string> = {
   CREATE_PROJECT: "Create Projects",
   ADD_MEMBER: "Add Team Members",
@@ -56,6 +61,7 @@ export default function SettingsPage() {
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviting, setInviting] = useState(false);
   const [inviteError, setInviteError] = useState("");
+  const [inviteResult, setInviteResult] = useState<InviteResult | null>(null);
 
   const handleUpgrade = () => {
     router.push("/dashboard/settings/payment");
@@ -110,6 +116,10 @@ export default function SettingsPage() {
       if (!response.ok) {
         setInviteError(data.error || "Failed to invite user");
       } else {
+        setInviteResult({
+          email: data.data.email,
+          defaultPassword: data.data.defaultPassword,
+        });
         setInviteEmail("");
         await fetchData();
       }
@@ -284,24 +294,52 @@ export default function SettingsPage() {
             )}
 
             {canAddMembers ? (
-              <form onSubmit={handleInvite} className="mt-4 space-y-2">
-                <div className="flex gap-2">
-                  <Input
-                    type="email"
-                    placeholder="Enter email to invite"
-                    value={inviteEmail}
-                    onChange={(e) => setInviteEmail(e.target.value)}
-                    required
-                  />
-                  <Button type="submit" disabled={inviting}>
-                    <UserPlus className="mr-2 h-4 w-4" />
-                    {inviting ? "Inviting..." : "Invite"}
-                  </Button>
-                </div>
-                {inviteError && (
-                  <p className="text-sm text-destructive">{inviteError}</p>
+              <>
+                <form onSubmit={handleInvite} className="mt-4 space-y-2">
+                  <div className="flex gap-2">
+                    <Input
+                      type="email"
+                      placeholder="Enter email to invite"
+                      value={inviteEmail}
+                      onChange={(e) => setInviteEmail(e.target.value)}
+                      required
+                    />
+                    <Button type="submit" disabled={inviting}>
+                      <UserPlus className="mr-2 h-4 w-4" />
+                      {inviting ? "Inviting..." : "Invite"}
+                    </Button>
+                  </div>
+                  {inviteError && (
+                    <p className="text-sm text-destructive">{inviteError}</p>
+                  )}
+                </form>
+                {inviteResult && (
+                  <div className="mt-4 rounded-lg border border-green-200 bg-green-50 p-3">
+                    <p className="text-sm font-medium text-green-800">
+                      User created successfully!
+                    </p>
+                    <p className="mt-2 text-sm text-green-700">
+                      <strong>Email:</strong> {inviteResult.email}
+                    </p>
+                    <p className="text-sm text-green-700">
+                      <strong>Default Password:</strong>{" "}
+                      {inviteResult.defaultPassword}
+                    </p>
+                    <p className="mt-2 text-xs text-green-600">
+                      Password shown only for demo. In production, send via
+                      secure channel.
+                    </p>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="mt-2 text-xs"
+                      onClick={() => setInviteResult(null)}
+                    >
+                      Dismiss
+                    </Button>
+                  </div>
                 )}
-              </form>
+              </>
             ) : (
               <p className="text-sm text-muted-foreground">
                 Upgrade to Pro to add team members
