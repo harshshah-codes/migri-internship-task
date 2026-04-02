@@ -1,6 +1,6 @@
 "use client";
 
-import { FolderKanban, MoreHorizontal, Plus, Trash2 } from "lucide-react";
+import { FolderKanban, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Header } from "@/components/layout/header";
@@ -13,6 +13,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
 import { formatDate } from "@/lib/utils";
 
 interface Project {
@@ -82,17 +83,20 @@ export default function ProjectsPage() {
         <Header
           title="Projects"
           subtitle="Manage your workspace projects"
-          action={
-            <Link href="/dashboard/projects/create">
-              <Button disabled>
-                <Plus className="mr-2 h-4 w-4" />
-                Create Project
-              </Button>
-            </Link>
-          }
+          action={<Skeleton className="h-10 w-40" />}
         />
-        <div className="p-6 flex items-center justify-center min-h-[400px]">
-          <p className="text-muted-foreground">Loading projects...</p>
+        <div className="p-6 fade-in">
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <div key={i} className="rounded-lg border p-6 space-y-3">
+                <Skeleton className="h-5 w-3/4" />
+                <Skeleton className="h-4 w-full" />
+                <div className="pt-4">
+                  <Skeleton className="h-4 w-1/2" />
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       </div>
     );
@@ -144,13 +148,6 @@ export default function ProjectsPage() {
                         {project.description || "No description"}
                       </CardDescription>
                     </div>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="opacity-0 transition-opacity group-hover:opacity-100"
-                    >
-                      <MoreHorizontal className="h-4 w-4" />
-                    </Button>
                   </div>
                 </CardHeader>
                 <CardContent>

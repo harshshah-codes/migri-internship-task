@@ -53,23 +53,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const initAuth = async () => {
       try {
+        // Use getUser() to validate session with server
         const {
-          data: { session },
-        } = await syncClient.auth.getSession();
+          data: { user: authUser },
+          error: authError,
+        } = await syncClient.auth.getUser();
 
-        if (session?.user) {
-          setUser({
-            id: session.user.id,
-            email: session.user.email || "",
-            orgId: "", // Will be fetched lazily
-          });
-
-          // Fetch org_id asynchronously
-          const orgId = await fetchUserOrg(session.user.id);
-          setUser((prev) => (prev ? { ...prev, orgId } : null));
+        if (authError || !authUser) {
+          // Session invalid or expired
+          await syncClient.auth.signOut();
+          setUser(null);
+          setIsLoading(false);
+          return;
         }
+
+        setUser({
+          id: authUser.id,
+          email: authUser.email || "",
+          orgId: "",
+        });
+
+        // Fetch org_id
+        const orgId = await fetchUserOrg(authUser.id);
+        setUser((prev) => (prev ? { ...prev, orgId } : null));
       } catch (error) {
         console.error("Auth init error:", error);
+        setUser(null);
       } finally {
         setIsLoading(false);
       }
@@ -117,14 +126,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           orgId: "",
         });
 
-        // Fetch org_id in background
+        // Fetch org_id and then redirect
         fetchUserOrg(data.user.id).then((orgId) => {
           setUser((prev) => (prev ? { ...prev, orgId } : null));
+          window.location.href = "/dashboard";
         });
+        return {};
       }
 
-      router.push("/dashboard");
-      return {};
+      return { error: "Sign in failed" };
     } catch (err) {
       console.error("Sign in error:", err);
       return { error: "An unexpected error occurred" };
@@ -140,7 +150,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     if (result.success) {
       setUser(result.user);
-      router.push("/dashboard");
+      // Give a small delay for state to settle, then redirect
+      setTimeout(() => {
+        window.location.href = "/dashboard";
+      }, 100);
       return {};
     }
 
